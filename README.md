@@ -1,8 +1,8 @@
-English | [Русский](README.ru.md)
+English
 
 # Meteor Client — unofficial NeoForge port (Minecraft 1.21.1)
 
-This is an unofficial port of [Meteor Client](https://github.com/MeteorDevelopment/meteor-client)
+This is a fork of an unofficial port of [Meteor Client](https://github.com/MeteorDevelopment/meteor-client)
 (version `0.5.8`) from Fabric to **NeoForge**. All credit for the client, its modules and its
 design goes to **Meteor Development** and the Meteor Client contributors. This repository only
 contains the loader/API migration work.
@@ -135,6 +135,10 @@ your own risk and are responsible for complying with the rules of any server you
 
 This port is not affiliated with or endorsed by Meteor Development. It is an unofficial
 community build; report port-specific issues here, not to the upstream project.
+
+## AI Notice
+
+This fork's code is written entirely with generative AI, mostly deepseek v4.1-flash.
 
 ## License
 
