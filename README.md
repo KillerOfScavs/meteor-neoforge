@@ -15,6 +15,11 @@ contains the loader/API migration work.
 
 ## Status
 
+Changes relative to z1vard/meteor-neoforge:
+- fixed block esp not rendering with iris shaders
+- fixed the color settings for block esp not saving or applying correctly
+- added copy & paste buttons for the block esp color settings
+
 What is in the port:
 
 - All **194 modules** of 0.5.8, **38 commands**, the GUI, HUD, configs, friends, waypoints,
