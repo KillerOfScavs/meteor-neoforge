@@ -5,6 +5,9 @@
 
 package meteordevelopment.meteorclient.mixin;
 
+import net.neoforged.fml.loading.FMLLoader;
+import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.fml.loading.moddiscovery.ModInfo;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -15,22 +18,27 @@ import java.util.Set;
 /**
  * Applies Baritone integration mixins only when Baritone is present at runtime.
  * Baritone is an optional dependency and is not shipped with the mod.
+ *
+ * <p>Detection must not load any Baritone class: mixin configs are prepared before the target
+ * class is transformed, and loading it here makes Mixin fail with
+ * {@code MixinTargetAlreadyLoadedException}. Mod ids and class resources are both side effect free.
  */
 public class BaritoneMixinPlugin implements IMixinConfigPlugin {
-    private static final String BARITONE_API = "baritone.api.BaritoneAPI";
-    private static final String COME_COMMAND = "baritone.command.defaults.ComeCommand";
+    private static final String BARITONE_API_RESOURCE = "baritone/api/BaritoneAPI.class";
+    private static final String COME_COMMAND_RESOURCE = "baritone/command/defaults/ComeCommand.class";
 
     private boolean baritonePresent;
     private boolean comeCommandPresent;
 
     @Override
     public void onLoad(String mixinPackage) {
-        baritonePresent = exists(BARITONE_API);
+        baritonePresent = hasResource(BARITONE_API_RESOURCE) || isModLoaded("baritone") || isModLoaded("baritoe");
 
-        // The release builds of Baritone are run through ProGuard, which renames every internal
-        // class. Only the public baritone.api package keeps its names, so in an obfuscated build
-        // there is no ComeCommand to hook into - skip that mixin instead of failing to apply it.
-        comeCommandPresent = baritonePresent && exists(COME_COMMAND);
+        // Obfuscated builds rename every internal class, so there is no ComeCommand to hook into.
+        // Sinytra Connector eagerly loads classes referenced by Fabric mods before mixins are
+        // prepared, which trips Mixin's "target was loaded too early" check for this target, so
+        // the hook is skipped there as well.
+        comeCommandPresent = baritonePresent && hasResource(COME_COMMAND_RESOURCE) && !isConnectorLoaded();
     }
 
     @Override
@@ -60,12 +68,29 @@ public class BaritoneMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
 
-    private static boolean exists(String name) {
+    private static boolean isConnectorLoaded() {
+        return isModLoaded("connector") || hasResource("org/sinytra/connector/service/ConnectorLoaderService.class");
+    }
+
+    private static boolean hasResource(String path) {
+        ClassLoader loader = BaritoneMixinPlugin.class.getClassLoader();
+        return loader != null && loader.getResource(path) != null;
+    }
+
+    private static boolean isModLoaded(String id) {
         try {
-            Class.forName(name, false, BaritoneMixinPlugin.class.getClassLoader());
-            return true;
+            LoadingModList modList = FMLLoader.getLoadingModList();
+            if (modList != null) {
+                List<ModInfo> mods = modList.getMods();
+                if (mods != null) {
+                    for (ModInfo mod : mods) {
+                        if (id.equals(mod.getModId())) return true;
+                    }
+                }
+            }
         } catch (Throwable ignored) {
-            return false;
         }
+
+        return false;
     }
 }

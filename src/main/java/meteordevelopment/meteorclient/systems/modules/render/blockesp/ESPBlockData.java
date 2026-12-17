@@ -44,7 +44,7 @@ public class ESPBlockData implements ICopyable<ESPBlockData>, ISerializable<ESPB
 
     @Override
     public WidgetScreen createScreen(GuiTheme theme) {
-        return new ESPBlockDataScreen(theme, this, null, null);
+        return new ESPBlockDataScreen(theme, this);
     }
 
     @Override

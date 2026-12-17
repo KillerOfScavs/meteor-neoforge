@@ -148,6 +148,9 @@ public abstract class ClientPlayNetworkHandlerMixin extends ClientCommonPacketLi
     private void onSendChatMessage(String message, CallbackInfo ci) {
         if (ignoreChatMessage)
             return;
+        // Let Baritone see commands Meteor sends on its own (path manager / KillAura).
+        if (BaritoneUtils.sendingBaritoneCommand)
+            return;
         if (!message.startsWith(Config.get().prefix.get()) && !(BaritoneUtils.IS_AVAILABLE && message.startsWith(BaritoneUtils.getPrefix()))) {
             SendMessageEvent event = MeteorClient.EVENT_BUS.post(SendMessageEvent.get(message));
             if (!event.isCancelled()) {

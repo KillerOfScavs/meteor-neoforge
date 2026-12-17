@@ -13,10 +13,12 @@ import meteordevelopment.meteorclient.gui.widgets.WWidget;
 import meteordevelopment.meteorclient.gui.widgets.containers.WHorizontalList;
 import meteordevelopment.meteorclient.gui.widgets.containers.WTable;
 import meteordevelopment.meteorclient.gui.widgets.input.WIntEdit;
+import meteordevelopment.meteorclient.gui.widgets.input.WTextBox;
 import meteordevelopment.meteorclient.gui.widgets.pressable.WButton;
 import meteordevelopment.meteorclient.gui.widgets.pressable.WCheckbox;
 import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.utils.render.color.Color;
+import meteordevelopment.meteorclient.utils.render.color.ColorUtils;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import net.minecraft.util.Mth;
 
@@ -37,6 +39,7 @@ public class ColorSettingScreen extends WindowScreen {
     private WHueQuad hueQuad;
 
     private WIntEdit rItb, gItb, bItb, aItb;
+    private WTextBox hexBox;
     private WCheckbox rainbow;
 
     public ColorSettingScreen(GuiTheme theme, Setting<SettingColor> setting) {
@@ -47,62 +50,27 @@ public class ColorSettingScreen extends WindowScreen {
 
     @Override
     public boolean toClipboard() {
-        String color = setting.get().toString().replace(" ", ",");
-        mc.keyboardHandler.setClipboard(color);
-        return mc.keyboardHandler.getClipboard().equals(color);
+        ColorUtils.copy(setting.get());
+        return true;
     }
 
     @Override
     public boolean fromClipboard() {
-        String clipboard = mc.keyboardHandler.getClipboard().trim();
-        SettingColor parsed;
+        SettingColor parsed = ColorUtils.paste();
+        if (parsed == null) return false;
 
-        if ((parsed = parseRGBA(clipboard)) != null) {
-            setting.set(parsed);
-            setting.get().validate();
-            return true;
-        }
-
-        if ((parsed = parseHex(clipboard)) != null) {
-            setting.set(parsed);
-            setting.get().validate();
-            return true;
-        }
-
-        return false;
+        ColorUtils.apply(setting.get(), parsed);
+        setFromSetting();
+        setting.onChanged();
+        return true;
     }
 
-    private SettingColor parseRGBA(String string) {
-        String[] rgba = string.replaceAll("[^0-9|,]", "").split(",");
-        if (rgba.length < 3 || rgba.length > 4) return null;
-
-        SettingColor color;
-        try {
-            color = new SettingColor(Integer.parseInt(rgba[0]), Integer.parseInt(rgba[1]), Integer.parseInt(rgba[2]));
-            if (rgba.length == 4) color.a = Integer.parseInt(rgba[3]);
-        }
-        catch (NumberFormatException e) {
-            return null;
-        }
-
-        return color;
+    private String hexString() {
+        return ColorUtils.toHex(setting.get());
     }
 
-    private SettingColor parseHex(String string) {
-        if (!string.startsWith("#")) return null;
-        String hex = string.toLowerCase().replaceAll("[^0-9a-f]", "");
-        if (hex.length() != 6 && hex.length() != 8) return null;
-
-        SettingColor color;
-        try {
-            color = new SettingColor(Integer.parseInt(hex.substring(0, 2), 16), Integer.parseInt(hex.substring(2, 4), 16), Integer.parseInt(hex.substring(4, 6), 16));
-            if (hex.length() == 8) color.a = Integer.parseInt(hex.substring(6, 8), 16);
-        }
-        catch (NumberFormatException e) {
-            return null;
-        }
-
-        return color;
+    private void synchronizeHexBox() {
+        if (hexBox != null && !hexBox.isFocused()) hexBox.set(hexString());
     }
 
     @Override
@@ -135,6 +103,14 @@ public class ColorSettingScreen extends WindowScreen {
         rgbaTable.add(theme.label("A:"));
         aItb = rgbaTable.add(theme.intEdit(setting.get().a, 0, 255, 0, 255, false)).expandX().widget();
         aItb.action = this::rgbaChanged;
+
+        // Hex
+        WHorizontalList hexList = add(theme.horizontalList()).expandX().widget();
+
+        hexList.add(theme.label("Hex: "));
+        hexBox = hexList.add(theme.textBox(hexString(), (text, c) -> c == '#' || Character.digit(c, 16) != -1)).expandX().minWidth(120).widget();
+        hexBox.action = this::hexChanged;
+        hexBox.actionOnUnfocused = () -> hexBox.set(hexString());
 
         // Rainbow
         WHorizontalList rainbowList = add(theme.horizontalList()).expandX().widget();
@@ -175,6 +151,7 @@ public class ColorSettingScreen extends WindowScreen {
         displayQuad.color.set(setting.get());
         hueQuad.calculateFromSetting(true);
         brightnessQuad.calculateFromColor(setting.get(), true);
+        synchronizeHexBox();
     }
 
     private void callAction() {
@@ -205,7 +182,24 @@ public class ColorSettingScreen extends WindowScreen {
         displayQuad.color.set(c);
         hueQuad.calculateFromSetting(true);
         brightnessQuad.calculateFromColor(setting.get(), true);
+        synchronizeHexBox();
 
+        setting.onChanged();
+        callAction();
+    }
+
+    private void hexChanged() {
+        SettingColor parsed = ColorUtils.fromHex(hexBox.get());
+        if (parsed == null) return;
+
+        Color c = setting.get();
+        c.r = parsed.r;
+        c.g = parsed.g;
+        c.b = parsed.b;
+        c.a = parsed.a;
+        c.validate();
+
+        setFromSetting();
         setting.onChanged();
         callAction();
     }
@@ -282,6 +276,7 @@ public class ColorSettingScreen extends WindowScreen {
         bItb.set(c.b);
 
         displayQuad.color.set(c);
+        synchronizeHexBox();
         setting.onChanged();
         callAction();
     }

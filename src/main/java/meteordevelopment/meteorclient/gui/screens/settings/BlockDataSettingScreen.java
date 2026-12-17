@@ -6,6 +6,7 @@
 package meteordevelopment.meteorclient.gui.screens.settings;
 
 import meteordevelopment.meteorclient.gui.GuiTheme;
+import meteordevelopment.meteorclient.gui.WidgetScreen;
 import meteordevelopment.meteorclient.gui.WindowScreen;
 import meteordevelopment.meteorclient.gui.renderer.GuiRenderer;
 import meteordevelopment.meteorclient.gui.widgets.containers.WTable;
@@ -75,10 +76,19 @@ public class BlockDataSettingScreen extends WindowScreen {
 
             WButton edit = table.add(theme.button(GuiRenderer.EDIT)).widget();
             edit.action = () -> {
-                T data = blockData;
+                // Re-fetch the data at click time. The local captured when the table was built can be
+                // stale: a block that had no entry back then may have been configured since, and
+                // opening its screen with a default copy would overwrite the saved config.
+                T data = (T) setting.get().get(block);
                 if (data == null) data = (T) setting.defaultData.get().copy();
 
-                mc.setScreen(data.createScreen(theme, block, (BlockDataSetting<T>) setting));
+                WidgetScreen screen = data.createScreen(theme, block, (BlockDataSetting<T>) setting);
+                screen.onClosed(() -> {
+                    table.clear();
+                    initTable();
+                });
+
+                mc.setScreen(screen);
             };
 
             WButton reset = table.add(theme.button(GuiRenderer.RESET)).widget();
@@ -86,10 +96,8 @@ public class BlockDataSettingScreen extends WindowScreen {
                 setting.get().remove(block);
                 setting.onChanged();
 
-                if (blockData != null && blockData.isChanged()) {
-                    table.clear();
-                    initTable();
-                }
+                table.clear();
+                initTable();
             };
 
             table.row();

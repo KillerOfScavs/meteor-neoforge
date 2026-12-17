@@ -8,18 +8,23 @@ package meteordevelopment.meteorclient.renderer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import meteordevelopment.meteorclient.utils.Utils;
+import meteordevelopment.meteorclient.utils.misc.IrisCompat;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fStack;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11C;
 
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 
 import static meteordevelopment.meteorclient.MeteorClient.mc;
 import static org.lwjgl.opengl.GL32C.*;
 import static org.lwjgl.system.MemoryUtil.*;
 
 public class Mesh {
+    private static final IntBuffer STATE_INTS = BufferUtils.createIntBuffer(16);
+
     public enum Attrib {
         Float(1, 4, false),
         Vec2(2, 4, false),
@@ -59,6 +64,9 @@ public class Mesh {
     private boolean building, rendering3D;
     private double cameraX, cameraZ;
     private boolean beganRendering;
+
+    private boolean prevDepthMask;
+    private int prevColorMask;
 
     public Mesh(DrawMode drawMode, Attrib... attributes) {
         int stride = 0;
@@ -246,11 +254,33 @@ public class Mesh {
     public void beginRender(PoseStack matrices) {
         GL.saveState();
 
+        // Iris disables the colour/depth write masks while an unknown shader is being drawn and
+        // only re-enables them when that shader is cleared. Drawing with our own GL program while
+        // the lock is held would write nothing, so release it before the masks are read back.
+        if (IrisCompat.isShaderPackInUse()) IrisCompat.unlockDepthColor();
+
+        // Write masks are not tracked by GlStateManager and shader mods rewrite them behind its
+        // back, so save them explicitly and restore them in endRender.
+        STATE_INTS.clear();
+        GL11C.glGetIntegerv(GL11C.GL_COLOR_WRITEMASK, STATE_INTS);
+        prevColorMask = (STATE_INTS.get(0) != 0 ? 1 : 0) | (STATE_INTS.get(1) != 0 ? 2 : 0) | (STATE_INTS.get(2) != 0 ? 4 : 0) | (STATE_INTS.get(3) != 0 ? 8 : 0);
+        prevDepthMask = GL11C.glGetInteger(GL11C.GL_DEPTH_WRITEMASK) != 0;
+
         if (depthTest) GL.enableDepth();
         else GL.disableDepth();
         GL.enableBlend();
         GL.disableCull();
         GL.enableLineSmooth();
+
+        // Mirror the state through raw GL. If another mod changed the actual state without keeping
+        // GlStateManager's cache in sync, the calls above are silent no-ops and the geometry would
+        // be drawn with whatever state is really active (e.g. depth tested or colour masked off).
+        GL11C.glColorMask(true, true, true, true);
+        if (depthTest) GL11C.glEnable(GL11C.GL_DEPTH_TEST);
+        else GL11C.glDisable(GL11C.GL_DEPTH_TEST);
+        GL11C.glEnable(GL11C.GL_BLEND);
+        GL11C.glBlendFunc(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE_MINUS_SRC_ALPHA);
+        GL11C.glDisable(GL11C.GL_CULL_FACE);
 
         if (rendering3D) {
             Matrix4fStack matrixStack = RenderSystem.getModelViewStack();
@@ -290,6 +320,9 @@ public class Mesh {
 
     public void endRender() {
         if (rendering3D) RenderSystem.getModelViewStack().popMatrix();
+
+        GL11C.glColorMask((prevColorMask & 1) != 0, (prevColorMask & 2) != 0, (prevColorMask & 4) != 0, (prevColorMask & 8) != 0);
+        GL11C.glDepthMask(prevDepthMask);
 
         GL.restoreState();
 

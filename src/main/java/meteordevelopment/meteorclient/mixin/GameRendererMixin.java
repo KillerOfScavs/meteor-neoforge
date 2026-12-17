@@ -9,6 +9,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import meteordevelopment.meteorclient.MeteorClient;
 import meteordevelopment.meteorclient.events.render.GetFovEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
@@ -23,6 +24,7 @@ import meteordevelopment.meteorclient.systems.modules.render.NoRender;
 import meteordevelopment.meteorclient.systems.modules.render.Zoom;
 import meteordevelopment.meteorclient.systems.modules.world.HighwayBuilder;
 import meteordevelopment.meteorclient.utils.Utils;
+import meteordevelopment.meteorclient.utils.misc.IrisCompat;
 import meteordevelopment.meteorclient.utils.render.NametagUtils;
 import meteordevelopment.meteorclient.utils.render.RenderUtils;
 import meteordevelopment.meteorclient.utils.render.postprocess.PostProcessShaders;
@@ -79,33 +81,52 @@ public abstract class GameRendererMixin {
     private final PoseStack matrices = new PoseStack();
 
     @Inject(method = "renderLevel", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = { "ldc=hand" }))
-    private void onRenderWorld(DeltaTracker tickCounter, CallbackInfo ci, @Local(ordinal = 1) Matrix4f matrix4f2, @Local PoseStack matrixStack) {
+    private void onRenderWorld(DeltaTracker tickCounter, CallbackInfo ci, @Local(ordinal = 0) Matrix4f projection, @Local(ordinal = 1) Matrix4f view) {
         if (!Utils.canUpdate())
             return;
         minecraft.getProfiler().push(MeteorClient.MOD_ID + "_render");
-        // Create renderer and event
+        // Create renderer
         if (renderer == null)
             renderer = new Renderer3D();
-        Render3DEvent event = Render3DEvent.get(matrixStack, renderer, tickCounter.getGameTimeDeltaPartialTick(true), mainCamera.getPosition().x, mainCamera.getPosition().y, mainCamera.getPosition().z);
-        // Call utility classes
-        RenderUtils.updateScreenCenter();
-        NametagUtils.onRender(matrix4f2);
-        // Update model view matrix
-        RenderSystem.getModelViewStack().pushMatrix().mul(matrix4f2);
-        matrices.pushPose();
-        bobHurt(matrices, mainCamera.getPartialTickTime());
-        if (minecraft.options.bobView().get())
-            bobView(matrices, mainCamera.getPartialTickTime());
-        RenderSystem.getModelViewStack().mul(matrices.last().pose().invert());
-        matrices.popPose();
-        RenderSystem.applyModelViewMatrix();
-        // Render
-        renderer.begin();
-        MeteorClient.EVENT_BUS.post(event);
-        renderer.render(matrixStack);
-        // Revert model view matrix
-        RenderSystem.getModelViewStack().popMatrix();
-        RenderSystem.applyModelViewMatrix();
+        // RenderSystem's projection is not reliable here: Iris' shadow pass and the F3 profile pie
+        // (Minecraft#renderFpsMeter) both overwrite it and do not always restore the level
+        // projection, which made the 3D pass render with an ortho matrix and disappear. Use the
+        // projection this particular renderLevel call was given instead, and put the old one back
+        // when done so the rest of the frame is unaffected.
+        Matrix4f previousProjection = new Matrix4f(RenderSystem.getProjectionMatrix());
+        RenderSystem.setProjectionMatrix(new Matrix4f(projection), VertexSorting.DISTANCE_TO_ORIGIN);
+        try {
+            // Call utility classes
+            RenderUtils.updateScreenCenter();
+            NametagUtils.onRender(view);
+            // Update model view matrix
+            //
+            // Iris moves view bobbing and the hurt tilt from the projection matrix into the model view
+            // matrix, and replaces the pose stack vanilla passes around with an identity one. The 3D
+            // pass therefore has to use Meteor's own pose stack (which contains the bobbing transform)
+            // instead of vanilla's, otherwise the model view ends up conjugated by it.
+            RenderSystem.getModelViewStack().pushMatrix().mul(view);
+            matrices.pushPose();
+            bobHurt(matrices, mainCamera.getPartialTickTime());
+            if (minecraft.options.bobView().get())
+                bobView(matrices, mainCamera.getPartialTickTime());
+            RenderSystem.getModelViewStack().mul(new Matrix4f(matrices.last().pose()).invert());
+            RenderSystem.applyModelViewMatrix();
+            Render3DEvent event = Render3DEvent.get(matrices, renderer, tickCounter.getGameTimeDeltaPartialTick(true), mainCamera.getPosition().x, mainCamera.getPosition().y, mainCamera.getPosition().z);
+            // Render
+            // A shader pack may still be drawing into one of its own targets; make sure the 3D pass
+            // ends up in the target the frame is finally presented from.
+            if (IrisCompat.isShaderPackInUse()) minecraft.getMainRenderTarget().bindWrite(true);
+            renderer.begin();
+            MeteorClient.EVENT_BUS.post(event);
+            renderer.render(matrices);
+            matrices.popPose();
+            // Revert model view matrix
+            RenderSystem.getModelViewStack().popMatrix();
+            RenderSystem.applyModelViewMatrix();
+        } finally {
+            RenderSystem.setProjectionMatrix(previousProjection, VertexSorting.DISTANCE_TO_ORIGIN);
+        }
         minecraft.getProfiler().pop();
     }
 

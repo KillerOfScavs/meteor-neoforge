@@ -119,27 +119,37 @@ public class KillAura extends Module {
     @Override
     public void onDeactivate() {
         targets.clear();
-        attacking = false;
+        stopAttacking();
     }
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
-        if (!mc.player.isAlive() || PlayerUtils.getGameMode() == GameType.SPECTATOR)
+        if (!mc.player.isAlive() || PlayerUtils.getGameMode() == GameType.SPECTATOR) {
+            stopAttacking();
             return;
-        if (pauseOnUse.get() && (mc.gameMode.isDestroying() || mc.player.isUsingItem()))
+        }
+        if (pauseOnUse.get() && (mc.gameMode.isDestroying() || mc.player.isUsingItem())) {
+            stopAttacking();
             return;
-        if (onlyOnClick.get() && !mc.options.keyAttack.isDown())
+        }
+        if (onlyOnClick.get() && !mc.options.keyAttack.isDown()) {
+            stopAttacking();
             return;
-        if (TickRate.INSTANCE.getTimeSinceLastTick() >= 1f && pauseOnLag.get())
+        }
+        if (TickRate.INSTANCE.getTimeSinceLastTick() >= 1f && pauseOnLag.get()) {
+            stopAttacking();
             return;
-        if (pauseOnCA.get() && Modules.get().get(CrystalAura.class).isActive() && Modules.get().get(CrystalAura.class).kaTimer > 0)
+        }
+        if (pauseOnCA.get() && Modules.get().get(CrystalAura.class).isActive() && Modules.get().get(CrystalAura.class).kaTimer > 0) {
+            stopAttacking();
             return;
+        }
         if (onlyOnLook.get()) {
             Entity targeted = mc.crosshairPickEntity;
-            if (targeted == null)
+            if (targeted == null || !entityCheck(targeted)) {
+                stopAttacking();
                 return;
-            if (!entityCheck(targeted))
-                return;
+            }
             targets.clear();
             targets.add(mc.crosshairPickEntity);
         } else {
@@ -147,11 +157,7 @@ public class KillAura extends Module {
             TargetUtils.getList(targets, this::entityCheck, priority.get(), maxTargets.get());
         }
         if (targets.isEmpty()) {
-            attacking = false;
-            if (wasPathing) {
-                PathManagers.get().resume();
-                wasPathing = false;
-            }
+            stopAttacking();
             return;
         }
         Entity primary = targets.getFirst();
@@ -178,8 +184,10 @@ public class KillAura extends Module {
             }
             InvUtils.swap(weaponResult.slot(), false);
         }
-        if (!itemInHand())
+        if (!itemInHand()) {
+            stopAttacking();
             return;
+        }
         attacking = true;
         if (rotation.get() == RotationMode.Always)
             Rotations.rotate(Rotations.getYaw(primary), Rotations.getPitch(primary, Target.Body));
@@ -189,6 +197,16 @@ public class KillAura extends Module {
         }
         if (delayCheck())
             targets.forEach(this::attack);
+    }
+
+    private void stopAttacking() {
+        if (!attacking) return;
+
+        attacking = false;
+        if (wasPathing) {
+            PathManagers.get().resume();
+            wasPathing = false;
+        }
     }
 
     @EventHandler

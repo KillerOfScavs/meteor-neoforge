@@ -23,6 +23,7 @@ import meteordevelopment.meteorclient.gui.widgets.pressable.WPlus;
 import meteordevelopment.meteorclient.renderer.Fonts;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.utils.Utils;
+import meteordevelopment.meteorclient.utils.render.color.ColorUtils;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import net.minecraft.client.resources.language.I18n;
 import org.apache.commons.lang3.StringUtils;
@@ -231,6 +232,19 @@ public class DefaultSettingsWidgetFactory extends SettingsWidgetFactory {
         WButton edit = list.add(theme.button(GuiRenderer.EDIT)).widget();
         edit.action = () -> mc.setScreen(new ColorSettingScreen(theme, setting));
 
+        WButton copy = list.add(theme.button("Copy")).widget();
+        copy.action = () -> ColorUtils.copy(setting.get());
+
+        WButton paste = list.add(theme.button("Paste")).widget();
+        paste.action = () -> {
+            SettingColor color = ColorUtils.paste();
+            if (color == null) return;
+
+            ColorUtils.apply(setting.get(), color);
+            quad.color = setting.get();
+            setting.onChanged();
+        };
+
         reset(table, setting, () -> quad.color = setting.get());
     }
 
@@ -414,6 +428,18 @@ public class DefaultSettingsWidgetFactory extends SettingsWidgetFactory {
                 }, null, null);
                 set.set(setting.get().get(_i));
                 mc.setScreen(new ColorSettingScreen(theme, set));
+            };
+
+            WButton copy = t.add(theme.button("Copy")).widget();
+            copy.action = () -> ColorUtils.copy(color);
+
+            WButton paste = t.add(theme.button("Paste")).widget();
+            paste.action = () -> {
+                SettingColor pasted = ColorUtils.paste();
+                if (pasted == null) return;
+
+                ColorUtils.apply(color, pasted);
+                setting.onChanged();
             };
 
             WMinus remove = t.add(theme.minus()).expandCellX().right().widget();

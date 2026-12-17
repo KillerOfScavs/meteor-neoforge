@@ -19,6 +19,7 @@ public final class IrisCompat {
     private static Object api;
     private static Method isShaderPackInUse;
     private static Method isRenderingShadowPass;
+    private static Method unlockDepthColor;
 
     private IrisCompat() {
     }
@@ -39,6 +40,37 @@ public final class IrisCompat {
             }
         } catch (Throwable ignored) {
             api = null;
+        }
+
+        // DepthColorStorage is Iris' internal "an unknown shader is being drawn" lock. While it is
+        // active every attempt to change the colour/depth write masks is discarded, so a mod that
+        // draws with its own GL program (Meteor does) ends up writing nothing at all.
+        try {
+            Class<?> storage = Class.forName("net.irisshaders.iris.gl.blending.DepthColorStorage");
+            unlockDepthColor = storage.getMethod("unlockDepthColor");
+        } catch (Throwable ignored) {
+            unlockDepthColor = null;
+        }
+    }
+
+    /**
+     * Releases Iris' colour/depth write lock, if it happens to be held.
+     *
+     * <p>Iris locks the write masks while an "unknown" (non-Iris) shader is active and relies on
+     * that shader being cleared again to release it. Any code that draws with its own GL program
+     * (bypassing Minecraft's {@code ShaderInstance} lifecycle) can therefore run while all colour
+     * writes are disabled, which makes the geometry completely invisible. Calling this before such
+     * a draw restores the masks Iris saved when it took the lock. It is a no-op when the lock is
+     * not held or when Iris is not installed.
+     */
+    public static void unlockDepthColor() {
+        init();
+        if (unlockDepthColor == null) return;
+
+        try {
+            unlockDepthColor.invoke(null);
+        } catch (Throwable ignored) {
+            // Nothing sensible to do – the caller falls back to forcing the masks through raw GL.
         }
     }
 

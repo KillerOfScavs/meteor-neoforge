@@ -77,9 +77,20 @@ version never fire. Moved to the versions that are actually called:
   `MAIN_HAND`.
 - **GUI toggles** now print "Toggled … on/off". Upstream only prints for keybinds and
   `/toggle`, which made the `Chat Feedback` setting look broken.
+- **Block ESP colour settings** did not stick: the block table held a stale copy of the block
+  data, and the colour editor could write the default config back over the saved one. The table
+  now re-reads the live setting when a block is clicked and refreshes after the editor closes,
+  and the editor only writes a value when it actually changed.
 - **Freecam** did not rotate the camera and WASD moved in the wrong direction: NeoForge calls
   the three-argument `Camera.setRotation(FFF)` in `Camera.setup`, so the old hook on
   `setRotation(FF)` never ran. The rotation is now applied in `Camera.setup` TAIL.
+- **Colour picker** now has a `Hex` field that shows the current colour as `#RRGGBBAA` and
+  accepts typed or pasted hex (`#RRGGBB`, `#RRGGBBAA`, or without the `#`). It stays in sync
+  while dragging the HSV quad and the RGB(A) fields, so colours can be copied between settings
+  by pasting the same value.
+- **Copy/Paste buttons** next to every colour setting's edit button (and every entry of a colour
+  list). `Copy` puts the colour on the clipboard as `#RRGGBBAA`; `Paste` accepts that form,
+  `#RRGGBB`, without the `#`, or the legacy `r,g,b[,a]` form and updates the setting in place.
 
 ### Sodium 0.8 and Iris 1.8
 
@@ -104,6 +115,34 @@ version never fire. Moved to the versions that are actually called:
   composited (before the first-person hand and the HUD). The framebuffer and viewport that
   were bound during the capture are restored so the rest of the level render keeps going
   into Iris' target.
+- **Block ESP invisible with a shader pack**: the 3D pass took its projection from
+  `RenderSystem`, but Iris' shadow pass and the F3 profile pie (`Minecraft#renderFpsMeter`) both
+  overwrite that matrix and do not always restore the level projection. Meteor's shader then
+  projected every block outline with an ortho matrix, collapsing it off-screen. `GameRendererMixin`
+  now uses the projection that `GameRenderer#renderLevel` was called with, restores the previous
+  one afterwards, and uses Meteor's own pose stack for the 3D pass (Iris moves bobbing/the hurt
+  tilt into the model view matrix and replaces vanilla's pose stack with an identity one). This
+  also fixes Meteor nametags, which read the same clobbered projection. In addition, `Mesh`
+  releases Iris' colour/depth write lock, saves and restores the colour/depth write masks,
+  re-asserts depth, blend, cull and the colour mask through raw GL (so a stale state cache cannot
+  hide the geometry) and the 3D pass explicitly binds the render target the frame is presented
+  from. The block shape lookup also uses a render-thread-only position now; the search worker
+  could previously move the shared one mid-frame.
+- **KillAura could not pause Baritone**: the NeoForge release build of Baritone is run through
+  ProGuard and does not contain `baritone.api.BaritoneAPI`, so Meteor logged `Path Manager: none`
+  and every `pause()`/`resume()` was a no-op. Baritone is now detected by mod id
+  (`baritone`/`baritoe`) or by `baritone.BaritoneProvider`, and a `CommandBaritonePathManager`
+  drives it through its own `pause`/`resume`/`stop`/`goto`/`mine` chat commands. KillAura also
+  resumes Baritone when it is disabled or otherwise stops attacking (lag, using an item, no
+  targets), not only when the target list becomes empty.
+- **Baritone API builds**: with a non-obfuscated Baritone (`baritone-unoptimized`/`baritone-api`)
+  the existing `BaritonePathManager` is used. Its old target-rotation lookup reflected into the
+  now-private `LookBehavior.rotation` fields and crashed the client on startup; it now uses
+  `IPlayerContext#playerRotations()`. `BaritoneMixinPlugin` also no longer calls `Class.forName`
+  on `ComeCommand` (that loaded the mixin target too early and crashed with
+  `MixinTargetAlreadyLoadedException`); it uses class resources instead, and skips the
+  `ComeCommand` hook when Sinytra Connector is installed because Connector eagerly loads that
+  class before mixins are prepared.
 
 ### Known limitations
 

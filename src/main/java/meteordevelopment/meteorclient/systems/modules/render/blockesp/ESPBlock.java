@@ -18,7 +18,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import static meteordevelopment.meteorclient.MeteorClient.mc;
 
 public class ESPBlock {
+    // Used by the search worker thread (update/isNeighbour) only.
     private static final BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
+    // Used by the render thread only. Sharing one mutable position across both threads let the
+    // worker move it while the shape of a block was being looked up.
+    private static final BlockPos.MutableBlockPos renderBlockPos = new BlockPos.MutableBlockPos();
 
     private static final BlockESP blockEsp = Modules.get().get(BlockESP.class);
 
@@ -45,7 +49,7 @@ public class ESPBlock {
     public static final int[] SIDES = { FO, BA, LE, RI, TO, BO };
 
     public final int x, y, z;
-    private BlockState state;
+    private volatile BlockState state;
     public int neighbours;
 
     public ESPGroup group;
@@ -176,7 +180,7 @@ public class ESPBlock {
         double y2 = y + 1;
         double z2 = z + 1;
 
-        VoxelShape shape = state.getShape(mc.level, blockPos);
+        VoxelShape shape = state.getShape(mc.level, renderBlockPos.set(x, y, z));
 
         if (!shape.isEmpty()) {
             x1 = x + shape.min(Direction.Axis.X);
